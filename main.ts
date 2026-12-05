@@ -11,7 +11,9 @@
 // on "\n" only; a line that cannot be read is answered hold; stdin is read to EOF, then exit.
 //
 // Strategy (deterministic, integer-exact, no float, no randomness, no wall clock, no network):
-//   - Per asset: keep the last 96 closes (BigInt) and a clock = candles seen for that asset.
+//   - Per asset: keep the last 200 closes (BigInt) with rolling sums for SMA24/SMA96 maintained
+//     incrementally (add the new close, subtract the one leaving each window) and a clock =
+//     candles seen for that asset. The rolling sums are exact BigInt, identical to re-summing.
 //   - Fill inference: a pending order fills only when the asset's next line has t == t_order + 900000;
 //     the entry price is that line's open. A later t means the order was rejected, state unchanged.
 //   - Entry (flat in that asset, no position open anywhere counting pending buys, >= 8 candles since
@@ -27,6 +29,7 @@ const BUY_PCT = 20;
 const SELL_PCT = 100;
 const SMA_SHORT = 24;
 const SMA_LONG = 96;
+const HISTORY_MAX = 200;
 const COOLDOWN = 8;
 const MAX_HOLD = 48;
 const FALLBACK_MAX_HOLD = 24;
@@ -42,6 +45,8 @@ interface Pending {
 interface AssetState {
   clock: number;
   closes: bigint[];
+  sum24: bigint;
+  sum96: bigint;
   held: boolean;
   entry: bigint;
   entryClock: number;
@@ -59,6 +64,8 @@ function stateFor(asset: string): AssetState {
     s = {
       clock: 0,
       closes: [],
+      sum24: 0n,
+      sum96: 0n,
       held: false,
       entry: 0n,
       entryClock: -1,
@@ -69,12 +76,6 @@ function stateFor(asset: string): AssetState {
     states.set(asset, s);
   }
   return s;
-}
-
-function sumLast(closes: bigint[], n: number): bigint {
-  let sum = 0n;
-  for (let i = closes.length - n; i < closes.length; i++) sum += closes[i];
-  return sum;
 }
 
 function openPositions(): number {
@@ -145,8 +146,14 @@ function decide(line: string): object {
   }
   s.pending = null;
 
+  // Rolling sums: add the new close, subtract the close leaving each window, then bound memory.
   s.closes.push(closePx);
-  if (s.closes.length > SMA_LONG) s.closes.shift();
+  s.sum24 += closePx;
+  s.sum96 += closePx;
+  const nCloses = s.closes.length;
+  if (nCloses > SMA_SHORT) s.sum24 -= s.closes[nCloses - SMA_SHORT - 1];
+  if (nCloses > SMA_LONG) s.sum96 -= s.closes[nCloses - SMA_LONG - 1];
+  if (nCloses > HISTORY_MAX) s.closes.shift();
 
   if (s.held) {
     const tp = closePx * 1000n >= s.entry * 1010n;
@@ -170,8 +177,8 @@ function decide(line: string): object {
   if (s.clock - s.lastExitClock < COOLDOWN) return HOLD;
   if (s.closes.length < SMA_LONG) return HOLD;
 
-  const sum24 = sumLast(s.closes, SMA_SHORT);
-  const sum96 = sumLast(s.closes, SMA_LONG);
+  const sum24 = s.sum24;
+  const sum96 = s.sum96;
   const dip = closePx * 1000n * 24n <= sum24 * 993n;
   const trendUp = closePx * 96n > sum96;
   if (dip && trendUp) {

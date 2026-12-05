@@ -14,7 +14,7 @@ with N a whole number from 20 to 100. A line it cannot parse is answered `hold`.
 
 ## State it keeps
 
-Per asset: the last 96 closes (as `BigInt`), a clock counting that asset's candles, whether it
+Per asset: the last 200 closes (as `BigInt`) with rolling SMA24/SMA96 sums maintained incrementally, a clock counting that asset's candles, whether it
 holds the asset, the entry price and entry clock of an open position, the pending order decided
 on the asset's previous line, and the clock of the last exit fill. Globally it counts filled
 orders.

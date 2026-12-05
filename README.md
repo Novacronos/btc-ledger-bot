@@ -11,7 +11,7 @@ RAY against BTC on 15-minute candles, pays 0.3% per trade, and is scored on fina
 
 ## Strategy summary
 
-- Per asset, keep the last 96 closes and a candle clock; infer fills from `t` continuity
+- Per asset, keep the last 200 closes with rolling SMA sums and a candle clock; infer fills from `t` continuity
   (an order fills at the next candle's open only when the next line is exactly +15 minutes).
 - Entry: buy 20% when the close dips at least 0.7% below SMA24 while staying above SMA96
   (trend filter), at most one position at a time, 8-candle cooldown after an exit.
